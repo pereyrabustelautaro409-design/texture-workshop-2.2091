@@ -1,0 +1,198 @@
+name: Port Texture Workshop
+on: workflow_dispatch
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: Win64 }
+          - { os: ubuntu-latest, target: Android32 }
+          - { os: ubuntu-latest, target: Android64 }
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: git config --global core.autocrlf false
+
+      - name: Bajar el codigo original (v2.1.4)
+        uses: actions/checkout@v7
+        with:
+          repository: Uproxide/Texture-Workshop
+          ref: df7906ce36030a209f3563e56fc06def80cb4dcc
+          path: mod
+
+      - name: Aplicar los cambios del port
+        shell: bash
+        working-directory: mod
+        run: |
+          sed -i 's/\r$//' mod.json src/ui/TWSLayer.cpp src/ui/headers/TWSLayer.hpp
+          cat > ../port.patch <<'FIN_DEL_PARCHE'
+          diff --git a/mod.json b/mod.json
+          index 9eddc12..51eaf38 100644
+          --- a/mod.json
+          +++ b/mod.json
+          @@ -1,10 +1,8 @@
+           {
+          -	"geode": "5.8.2",
+          +	"geode": "6.1.0",
+           	"gd": {
+          -		"win": "2.2081",
+          -		"mac": "2.2081",
+          -		"ios": "2.2081",
+          -		"android": "2.2081"
+          +		"win": "2.2091",
+          +		"android": "2.2091"
+           	},
+           	"version": "v2.1.4",
+           	"id": "uproxide.textures",
+          @@ -26,10 +24,6 @@
+           		"geode.texture-loader": {
+           			"required": true,
+           			"version": ">=1.9.0"
+          -		},
+          -		"uproxide.happy_textures": {
+          -			"required": true,
+          -			"version": ">=2.1.11"
+           		}
+           	},
+           	"settings": {
+          diff --git a/src/ui/TWSLayer.cpp b/src/ui/TWSLayer.cpp
+          index 6627ce3..7541f67 100644
+          --- a/src/ui/TWSLayer.cpp
+          +++ b/src/ui/TWSLayer.cpp
+          @@ -266,14 +266,13 @@ bool TWSLayer::init() {
+               inp->setPosition(ccp(18, 208));
+               inp->hideBG();
+               inp->setScale(0.7); // this is so fucking scuffed dude but i guess it works
+          -    auto inputNode = inp->getInputNode();
+          -    inputNode->setTag(12);
+          -    inputNode->setPositionY(inputNode->getPositionY() - 5);
+          -    inputNode->setPositionX(5);
+          -    inputNode->m_textLabel->setAnchorPoint(ccp(0, 0.5));
+          -    inputNode->m_textLabel->setScale(0.6);
+          -    inp->setDelegate(this);
+          +    inp->setAlignment(geode::Label::Alignment::Left);
+          +    inp->setPadding({5.f, 4.f});
+               inp->setCommonFilter(CommonFilter::Any);
+          +    inp->setCallback([this](std::string const& value) {
+          +        boobs::search = value;
+          +        queueSearch();
+          +    });
+           
+               filterPopdown = CCSprite::createWithSpriteFrameName("TWS_FiltersPopdown.png"_spr);
+               this->outline->addChild(filterPopdown);
+          @@ -289,25 +288,16 @@ bool TWSLayer::init() {
+           
+               creatorInp = TextInput::create(85, "Creator", "bigFont.fnt");
+               creatorInp->setTag(13);
+          -    creatorInp->setDelegate(this);
+          +    creatorInp->setCallback([this](std::string const& value) {
+          +        boobs::creatorSearch = value;
+          +        queueSearch();
+          +    });
+               creatorInp->setCommonFilter(CommonFilter::Any);
+               creatorInp->setScale(0.675);
+               filterMenu->addChild(creatorInp);
+          -    creatorInp->getInputNode()->setTag(13);
+               creatorInp->setPositionX(113);
+               creatorInp->setZOrder(1);
+           
+          -    auto fuckTouchPrio = CCSprite::createWithSpriteFrameName("TWS_ButtonLarge.png"_spr);
+          -    fuckTouchPrio->setScaleX(0.8);
+          -    auto fuckTouchPrioBtn = CCMenuItemSpriteExtra::create(
+          -        fuckTouchPrio,
+          -        this,
+          -        menu_selector(TWSLayer::onRefresh)
+          -    );
+          -    filterMenu->addChild(fuckTouchPrioBtn);
+          -    fuckTouchPrioBtn->setPositionX(113);
+          -    fuckTouchPrio->setOpacity(0); // genuinely the most scuffed thing i have ever done but if it gets the job done it works for me
+          -
+               auto buttonSpr1 = CCSprite::createWithSpriteFrameName("TWS_ButtonLarge.png"_spr);
+               auto featuredSpr = CCSprite::createWithSpriteFrameName("GJ_sStarsIcon_001.png");
+               buttonSpr1->addChild(featuredSpr);
+          @@ -386,7 +376,7 @@ bool TWSLayer::init() {
+               );
+               inpMenu->setPosition(inp->getContentSize() / 2);
+               filterBtn->setPositionX(filterBtn->getPositionX() + 5);
+          -    inpMenu->setTouchPriority(-129);
+          +    inpMenu->setTouchPriority(-501);
+               inpMenu->updateLayout();
+           
+               return true;
+          @@ -405,6 +395,7 @@ void TWSLayer::getTexturePacks(std::string searchQuery) {
+           
+               if (errorText) {
+                   outline->removeChild(errorText, true);
+          +        errorText = nullptr;
+               }
+           
+               //if (nextPage && nextPage->isVisible()) nextPage->setVisible(false);
+          @@ -741,19 +732,9 @@ void TWSLayer::keyBackClicked() {
+               onClose(nullptr);
+           }
+           
+          -void TWSLayer::textChanged(CCTextInputNode* node) {
+          -    if (node->getTag() == 12) {
+          -        boobs::search = inp->getString();
+          -
+          -        this->unschedule(schedule_selector(TWSLayer::doThingIdrk));
+          -        this->scheduleOnce(schedule_selector(TWSLayer::doThingIdrk), 1.5f);    
+          -    } else if (node->getTag() == 13) {
+          -        boobs::creatorSearch = creatorInp->getString();
+          -
+          -        this->unschedule(schedule_selector(TWSLayer::doThingIdrk));
+          -        this->scheduleOnce(schedule_selector(TWSLayer::doThingIdrk), 1.5f);   
+          -    }
+          -
+          +void TWSLayer::queueSearch() {
+          +    this->unschedule(schedule_selector(TWSLayer::doThingIdrk));
+          +    this->scheduleOnce(schedule_selector(TWSLayer::doThingIdrk), 1.5f);
+           }
+           
+           void TWSLayer::doThingIdrk(float) {
+          diff --git a/src/ui/headers/TWSLayer.hpp b/src/ui/headers/TWSLayer.hpp
+          index 5bf4e70..4e1ff24 100644
+          --- a/src/ui/headers/TWSLayer.hpp
+          +++ b/src/ui/headers/TWSLayer.hpp
+          @@ -8,7 +8,7 @@ using namespace geode::prelude;
+           
+           #include "../../tps/headers/TWSPack.hpp"
+           
+          -class TWSLayer : public cocos2d::CCLayer, TextInputDelegate {
+          +class TWSLayer : public cocos2d::CCLayer {
+           protected:
+               CCLayerGradient* m_background;
+               void parseJson(std::string str);
+          @@ -49,7 +49,7 @@ protected:
+           
+               //int page = 1;
+           
+          -    virtual void textChanged(CCTextInputNode* p0);
+          +    void queueSearch();
+           
+               ~TWSLayer();
+               
+          FIN_DEL_PARCHE
+          git apply ../port.patch
+
+      - name: Compilar
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          path: mod
+          combine: true
+          target: ${{ matrix.target }}
+
+  package:
+    name: Juntar en un solo .geode
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - id: combine
+        uses: geode-sdk/build-geode-mod/combine@main
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TextureWorkshop-2.2091
+          path: ${{ steps.combine.outputs.build-output }}
